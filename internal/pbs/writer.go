@@ -41,15 +41,10 @@ func Marshal(c *Circuit) ([]byte, error) {
 			return nil, fmt.Errorf("invalid header_meta_hex: %w", err)
 		}
 		buf.Write(meta)
-	} else if !isV1043 {
-		// Default V=1.026 metadata: [0, 5, 0, 0, 0, 0, 0] (28 bytes)
-		var meta [7]uint32
-		meta[1] = 5
-		_ = binary.Write(&buf, binary.LittleEndian, meta)
 	} else {
-		// Default V=1.043 metadata (64 bytes)
-		meta := make([]byte, 64)
-		buf.Write(meta)
+		// Default metadata: no embedded files, timing name or signals.
+		// For V=1.026 this is [0, 5, 0, 0, 0, 0, 0] (28 bytes).
+		buf.Write(defaultMeta(layoutFor(c.Version)))
 	}
 
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(c.Objects)))
