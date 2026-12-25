@@ -45,6 +45,7 @@
     "0x0380": { "name": "Wire (1bit)", "category": "wiring" },
     "0x0390": { "name": "Junction (1bit)", "category": "wiring" },
     "0x0c80": { "name": "Bus Wire (u1: low16=width, high16=start_idx)", "category": "wiring" },
+    "0x0c90": { "name": "Junction (bus)", "category": "wiring" },
     "0x0cb0": { "name": "Bus Tap (u1: low16=0xffff, high16=bit_idx)", "category": "wiring" },
     "0x0cc0": { "name": "Bus Splitter", "category": "wiring" },
 

@@ -16,7 +16,7 @@ func WriteFile(path string, c *Circuit) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-// Marshal serializes a Circuit back to binary .pbs format (supports V=1.026 and V=1.043).
+// Marshal serializes a Circuit back to binary .pbs format (V=1.023-1.037 and V=1.043).
 func Marshal(c *Circuit) ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -42,10 +42,9 @@ func Marshal(c *Circuit) ([]byte, error) {
 		}
 		buf.Write(meta)
 	} else if !isV1043 {
-		// Default V=1.026 metadata: [0, 5, 0, 0, 0, 0, 0] (28 bytes)
-		var meta [7]uint32
-		meta[1] = 5
-		_ = binary.Write(&buf, binary.LittleEndian, meta)
+		// Default metadata: no embedded files, timing name or signals.
+		// For V=1.026 this is [0, 5, 0, 0, 0, 0, 0] (28 bytes).
+		buf.Write(defaultMeta(layoutFor(c.Version)))
 	} else {
 		// Default V=1.043 metadata (64 bytes)
 		meta := make([]byte, 64)
@@ -73,7 +72,7 @@ func Marshal(c *Circuit) ([]byte, error) {
 
 		_ = binary.Write(&buf, binary.LittleEndian, o.Orient)
 
-		if o.TypeID == TypeJunction {
+		if IsJunction(o.TypeID) {
 			ex := int32(7)
 			if o.JuncExtra != nil {
 				ex = *o.JuncExtra
@@ -102,6 +101,11 @@ func Marshal(c *Circuit) ([]byte, error) {
 
 		if isV1043 {
 			_ = binary.Write(&buf, binary.LittleEndian, o.SubLabel)
+		}
+
+		if c.hasSubText() {
+			_ = binary.Write(&buf, binary.LittleEndian, uint32(len(o.SubText)))
+			buf.WriteString(o.SubText)
 		}
 
 		for _, p := range o.Pins {

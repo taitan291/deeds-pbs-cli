@@ -8,11 +8,18 @@ const (
 	TypeWire       uint16 = 0x0380
 	TypeJunction   uint16 = 0x0390
 	TypeBusWire    uint16 = 0x0C80
+	TypeBusJunct   uint16 = 0x0C90
 	TypeBusTap     uint16 = 0x0CB0
 	TypeBusSplit   uint16 = 0x0CC0
 	TypeInputSw    uint16 = 0x03B0
 	TypeOutput1Bit uint16 = 0x03E0
 )
+
+// IsJunction reports whether typeID is a 1-bit or bus junction. Both carry an
+// extra int32 after orient, and their orient holds the number of connections.
+func IsJunction(typeID uint16) bool {
+	return typeID == TypeJunction || typeID == TypeBusJunct
+}
 
 // PinConn represents one 12-byte connection entry in an object's pin list.
 type PinConn struct {
@@ -30,7 +37,7 @@ type Object struct {
 	ID        uint32    `json:"id"`
 	SigV1043  string    `json:"sig_v1043_hex,omitempty"` // 33-byte block present in V=1.043
 	Orient    uint32    `json:"orient"`
-	JuncExtra *int32    `json:"junc_extra,omitempty"` // extra int32 for 0x0390 junctions (e.g. 7)
+	JuncExtra *int32    `json:"junc_extra,omitempty"` // extra int32 for 0x0390 / 0x0C90 junctions (7 in genuine files)
 	X1        int32     `json:"x1"`
 	Y1        int32     `json:"y1"`
 	X2        int32     `json:"x2"`
@@ -39,11 +46,12 @@ type Object struct {
 	PadHex    string    `json:"pad_hex,omitempty"` // 4 bytes, usually "0000ffff" (or "0000fdff" for badged bus)
 	Label     string    `json:"label"`
 	SubLabel  uint32    `json:"sub_label,omitempty"` // 4-byte field after label in V=1.043
+	SubText   string    `json:"sub_text,omitempty"`  // second string after label in V=1.031-1.037 (embedded FSM / block name)
 	Pins      []PinConn `json:"pins"`
 	TailHex   string    `json:"tail_hex"` // raw bytes after pin terminator (-1)
 }
 
-// Circuit represents a parsed .pbs file (supports V=1.026 and V=1.043).
+// Circuit represents a parsed .pbs file (V=1.023-1.037 checked against genuine files; V=1.043 from code only).
 type Circuit struct {
 	Version    string   `json:"version"`        // e.g. "1.026" or "1.043"
 	HeaderText string   `json:"header_text"`    // e.g. "d-DcS Circuit File (V= 1.026)\r\n"
@@ -53,6 +61,15 @@ type Circuit struct {
 
 func (c *Circuit) IsV1043() bool {
 	return c.Version >= "1.040"
+}
+
+// hasSubText reports whether objects carry a length-prefixed second string after the label.
+func (c *Circuit) hasSubText() bool {
+	return hasSubText(c.Version)
+}
+
+func hasSubText(version string) bool {
+	return version >= "1.030" && version < "1.040"
 }
 
 func (c *Circuit) ByID() map[uint32]*Object {

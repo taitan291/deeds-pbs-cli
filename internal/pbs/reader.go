@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/kyonshi0104/deeds-pbs-cli/internal/catalog"
 )
@@ -38,14 +39,14 @@ func Parse(data []byte) (*Circuit, error) {
 	isV1043 := version >= "1.040"
 
 	metaStart := 1 + hdrLen
-	var firstObj int
-	if isV1043 {
-		firstObj = 0x64
-	} else {
-		firstObj = 0x40
-	}
-	// Fallback: locate first 0x0FFF if header size differs across minor versions
-	if firstObj+2 > len(data) || binary.LittleEndian.Uint16(data[firstObj:firstObj+2]) != MagicObject {
+	firstObj := 0x64
+	if !isV1043 {
+		var err error
+		if firstObj, err = locateFirstObject(data, metaStart, version); err != nil {
+			return nil, err
+		}
+	} else if firstObj+2 > len(data) || binary.LittleEndian.Uint16(data[firstObj:firstObj+2]) != MagicObject {
+		// V=1.043 metadata is not decoded yet: fall back to the first 0x0FFF marker
 		idx := bytes.Index(data[metaStart:], []byte{0xFF, 0x0F})
 		if idx < 4 {
 			return nil, fmt.Errorf("could not locate first object marker 0x0FFF")
@@ -61,141 +62,168 @@ func Parse(data []byte) (*Circuit, error) {
 		Version:    version,
 		HeaderText: hdrText,
 		HeaderHex:  hex.EncodeToString(metaBytes),
-		Objects:    make([]Object, 0, count),
+		Objects:    make([]Object, 0, min(count, len(data)/minRecordSize)),
 	}
 
+	layout := recordLayout{sig: isV1043, subLabel: isV1043, subText: hasSubText(version)}
 	pos := firstObj
 	for i := 0; i < count; i++ {
-		if pos+8 > len(data) {
-			return nil, fmt.Errorf("unexpected EOF at object %d (offset 0x%x)", i, pos)
-		}
-		magic := binary.LittleEndian.Uint16(data[pos : pos+2])
-		if magic != MagicObject {
-			return nil, fmt.Errorf("object %d at 0x%x: expected magic 0x0fff, got 0x%04x", i, pos, magic)
-		}
-		typeID := binary.LittleEndian.Uint16(data[pos+2 : pos+4])
-		objID := binary.LittleEndian.Uint32(data[pos+4 : pos+8])
-		off := pos + 8
-
-		var sigHex string
-		if isV1043 {
-			if off+33 > len(data) {
-				return nil, fmt.Errorf("object %d: EOF reading V=1.043 signature", i)
-			}
-			sigHex = hex.EncodeToString(data[off : off+33])
-			off += 33
-		}
-
-		orient := binary.LittleEndian.Uint32(data[off : off+4])
-		off += 4
-
-		var juncExtra *int32
-		if typeID == TypeJunction {
-			v := int32(binary.LittleEndian.Uint32(data[off : off+4]))
-			juncExtra = &v
-			off += 4
-		}
-
-		if off+28 > len(data) {
-			return nil, fmt.Errorf("object %d: EOF reading coords/label", i)
-		}
-		x1 := int32(binary.LittleEndian.Uint32(data[off : off+4]))
-		y1 := int32(binary.LittleEndian.Uint32(data[off+4 : off+8]))
-		x2 := int32(binary.LittleEndian.Uint32(data[off+8 : off+12]))
-		y2 := int32(binary.LittleEndian.Uint32(data[off+12 : off+16]))
-		u1 := int32(binary.LittleEndian.Uint32(data[off+16 : off+20]))
-		padHex := hex.EncodeToString(data[off+20 : off+24])
-		sLen := int(binary.LittleEndian.Uint32(data[off+24 : off+28]))
-		off += 28
-
-		if sLen < 0 || off+sLen > len(data) {
-			return nil, fmt.Errorf("object %d: invalid label length %d at 0x%x", i, sLen, off)
-		}
-		label := string(data[off : off+sLen])
-		off += sLen
-
-		var subLabel uint32
-		if isV1043 {
-			if off+4 > len(data) {
-				return nil, fmt.Errorf("object %d: EOF reading V=1.043 sub_label", i)
-			}
-			subLabel = binary.LittleEndian.Uint32(data[off : off+4])
-			off += 4
-		}
-
-		pins := make([]PinConn, 0)
-		for {
-			if off+4 > len(data) {
-				return nil, fmt.Errorf("object %d: EOF in pin list", i)
-			}
-			pidx := int32(binary.LittleEndian.Uint32(data[off : off+4]))
-			off += 4
-			if pidx == -1 {
-				break
-			}
-			if off+8 > len(data) {
-				return nil, fmt.Errorf("object %d: EOF reading pin target", i)
-			}
-			pins = append(pins, PinConn{
-				LocalPin:   pidx,
-				RemotePin:  data[off],
-				Flags:      data[off+1],
-				RemoteType: binary.LittleEndian.Uint16(data[off+2 : off+4]),
-				RemoteID:   binary.LittleEndian.Uint32(data[off+4 : off+8]),
-			})
-			off += 8
+		o, off, err := parseRecord(data, pos, layout)
+		if err != nil {
+			return nil, fmt.Errorf("object %d: %w", i, err)
 		}
 
 		// Determine end of object trailer
 		nxt := len(data)
 		if i+1 < count {
-			nxt = findNextObject(data, off)
+			nxt = findNextObject(data, off, layout)
 			if nxt == -1 {
 				return nil, fmt.Errorf("object %d: could not locate next object marker after 0x%x", i, off)
 			}
 		}
-		tailHex := hex.EncodeToString(data[off:nxt])
-
-		c.Objects = append(c.Objects, Object{
-			TypeID:    typeID,
-			TypeName:  cat.Name(typeID),
-			ID:        objID,
-			SigV1043:  sigHex,
-			Orient:    orient,
-			JuncExtra: juncExtra,
-			X1:        x1,
-			Y1:        y1,
-			X2:        x2,
-			Y2:        y2,
-			U1:        u1,
-			PadHex:    padHex,
-			Label:     label,
-			SubLabel:  subLabel,
-			Pins:      pins,
-			TailHex:   tailHex,
-		})
+		o.TypeName = cat.Name(o.TypeID)
+		o.TailHex = hex.EncodeToString(data[off:nxt])
+		c.Objects = append(c.Objects, o)
 		pos = nxt
 	}
 
 	return c, nil
 }
 
-// findNextObject finds the next 0x0FFF record boundary while avoiding false hits inside
-// 00 00 ff ff 0f 00 00 00 (15-char label length following pad).
-func findNextObject(data []byte, start int) int {
-	sp := start
+// minRecordSize is the size of a record without label, pins and trailer.
+const minRecordSize = 44
+
+// recordLayout says which version-dependent fields an object record has.
+type recordLayout struct {
+	sig      bool // 33-byte block after the ID (V=1.043)
+	subLabel bool // u32 after the label (V=1.043)
+	subText  bool // length-prefixed string after the label (V=1.031-1.037)
+}
+
+// parseRecord decodes one object from its 0x0FFF marker up to the pin list
+// terminator and returns the offset where its trailer starts.
+func parseRecord(data []byte, pos int, l recordLayout) (Object, int, error) {
+	var o Object
+	off := pos
+	// take returns the next n bytes, or nil past the end of the file.
+	take := func(n int) []byte {
+		if n < 0 || n > len(data)-off {
+			return nil
+		}
+		b := data[off : off+n]
+		off += n
+		return b
+	}
+	i32 := func(b []byte) int32 { return int32(binary.LittleEndian.Uint32(b)) }
+
+	b := take(8)
+	if b == nil {
+		return o, 0, fmt.Errorf("unexpected EOF at 0x%x", pos)
+	}
+	if magic := binary.LittleEndian.Uint16(b); magic != MagicObject {
+		return o, 0, fmt.Errorf("expected magic 0x0fff at 0x%x, got 0x%04x", pos, magic)
+	}
+	o.TypeID = binary.LittleEndian.Uint16(b[2:])
+	o.ID = binary.LittleEndian.Uint32(b[4:])
+
+	if l.sig {
+		if b = take(33); b == nil {
+			return o, 0, fmt.Errorf("EOF reading V=1.043 signature")
+		}
+		o.SigV1043 = hex.EncodeToString(b)
+	}
+	if b = take(4); b == nil {
+		return o, 0, fmt.Errorf("EOF reading orient")
+	}
+	o.Orient = binary.LittleEndian.Uint32(b)
+	if IsJunction(o.TypeID) {
+		if b = take(4); b == nil {
+			return o, 0, fmt.Errorf("EOF reading junction field")
+		}
+		v := i32(b)
+		o.JuncExtra = &v
+	}
+	if b = take(24); b == nil {
+		return o, 0, fmt.Errorf("EOF reading coords")
+	}
+	o.X1, o.Y1, o.X2, o.Y2, o.U1 = i32(b), i32(b[4:]), i32(b[8:]), i32(b[12:]), i32(b[16:])
+	o.PadHex = hex.EncodeToString(b[20:])
+
+	readString := func(what string) (string, error) {
+		n := take(4)
+		if n == nil {
+			return "", fmt.Errorf("EOF reading %s length", what)
+		}
+		size := binary.LittleEndian.Uint32(n)
+		if uint64(size) > uint64(len(data)-off) {
+			return "", fmt.Errorf("invalid %s length %d at 0x%x", what, size, off)
+		}
+		return string(take(int(size))), nil
+	}
+	var err error
+	if o.Label, err = readString("label"); err != nil {
+		return o, 0, err
+	}
+	if l.subLabel {
+		if b = take(4); b == nil {
+			return o, 0, fmt.Errorf("EOF reading V=1.043 sub_label")
+		}
+		o.SubLabel = binary.LittleEndian.Uint32(b)
+	}
+	if l.subText {
+		if o.SubText, err = readString("second label"); err != nil {
+			return o, 0, err
+		}
+	}
+
+	o.Pins = make([]PinConn, 0)
 	for {
+		if b = take(4); b == nil {
+			return o, 0, fmt.Errorf("EOF in pin list")
+		}
+		pin := i32(b)
+		if pin == -1 {
+			return o, off, nil
+		}
+		if b = take(8); b == nil {
+			return o, 0, fmt.Errorf("EOF reading pin target")
+		}
+		o.Pins = append(o.Pins, PinConn{
+			LocalPin:   pin,
+			RemotePin:  b[0],
+			Flags:      b[1],
+			RemoteType: binary.LittleEndian.Uint16(b[2:]),
+			RemoteID:   binary.LittleEndian.Uint32(b[4:]),
+		})
+	}
+}
+
+// findNextObject returns the offset of the next object at or after start, or -1.
+// Trailers can hold 0x0FFF themselves (a text note stores a reference to the
+// component it belongs to), so a candidate must decode as a whole record.
+func findNextObject(data []byte, start int, l recordLayout) int {
+	for sp := start; ; {
 		idx := bytes.Index(data[sp:], []byte{0xFF, 0x0F})
 		if idx == -1 {
 			return -1
 		}
 		cand := sp + idx
-		if cand+8 <= len(data) {
-			oid := binary.LittleEndian.Uint32(data[cand+4 : cand+8])
-			if oid != 0 && (oid&0xF) == 0 && oid < 0x100000 {
-				return cand
-			}
+		if o, _, err := parseRecord(data, cand, l); err == nil && plausibleRecord(&o) {
+			return cand
 		}
 		sp = cand + 2
 	}
+}
+
+// plausibleRecord rejects byte runs that decode as a record by chance.
+func plausibleRecord(o *Object) bool {
+	if o.ID == 0 || !strings.HasSuffix(o.PadHex, "ff") {
+		return false
+	}
+	for _, p := range o.Pins {
+		if p.LocalPin < 0 || p.LocalPin >= 1024 || p.RemoteID == 0 {
+			return false
+		}
+	}
+	return true
 }
