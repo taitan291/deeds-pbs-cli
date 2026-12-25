@@ -8,11 +8,18 @@ const (
 	TypeWire       uint16 = 0x0380
 	TypeJunction   uint16 = 0x0390
 	TypeBusWire    uint16 = 0x0C80
+	TypeBusJunct   uint16 = 0x0C90
 	TypeBusTap     uint16 = 0x0CB0
 	TypeBusSplit   uint16 = 0x0CC0
 	TypeInputSw    uint16 = 0x03B0
 	TypeOutput1Bit uint16 = 0x03E0
 )
+
+// IsJunction reports whether typeID is a 1-bit or bus junction. Both carry an
+// extra int32 after orient, and their orient holds the number of connections.
+func IsJunction(typeID uint16) bool {
+	return typeID == TypeJunction || typeID == TypeBusJunct
+}
 
 // PinConn represents one 12-byte connection entry in an object's pin list.
 type PinConn struct {
@@ -30,7 +37,7 @@ type Object struct {
 	ID        uint32    `json:"id"`
 	SigV1043  string    `json:"sig_v1043_hex,omitempty"` // 33-byte block present in V=1.043
 	Orient    uint32    `json:"orient"`
-	JuncExtra *int32    `json:"junc_extra,omitempty"` // extra int32 for 0x0390 junctions (e.g. 7)
+	JuncExtra *int32    `json:"junc_extra,omitempty"` // extra int32 for 0x0390 / 0x0C90 junctions (e.g. 7)
 	X1        int32     `json:"x1"`
 	Y1        int32     `json:"y1"`
 	X2        int32     `json:"x2"`
