@@ -39,19 +39,9 @@ func Parse(data []byte) (*Circuit, error) {
 	isV1043 := version >= "1.040"
 
 	metaStart := 1 + hdrLen
-	var firstObj int
-	if isV1043 {
-		firstObj = 0x64
-	} else {
-		firstObj = 0x40
-	}
-	// Fallback: locate first 0x0FFF if header size differs across minor versions
-	if firstObj+2 > len(data) || binary.LittleEndian.Uint16(data[firstObj:firstObj+2]) != MagicObject {
-		idx := bytes.Index(data[metaStart:], []byte{0xFF, 0x0F})
-		if idx < 4 {
-			return nil, fmt.Errorf("could not locate first object marker 0x0FFF")
-		}
-		firstObj = metaStart + idx
+	firstObj, err := locateFirstObject(data, metaStart, version)
+	if err != nil {
+		return nil, err
 	}
 
 	count := int(binary.LittleEndian.Uint32(data[firstObj-4 : firstObj]))
