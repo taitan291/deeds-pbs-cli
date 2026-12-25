@@ -27,7 +27,7 @@ type Graph struct {
 }
 
 func isRoutingObj(typeID uint16) bool {
-	return typeID == pbs.TypeWire || typeID == pbs.TypeJunction || typeID == pbs.TypeBusWire
+	return typeID == pbs.TypeWire || typeID == pbs.TypeBusWire || pbs.IsJunction(typeID)
 }
 
 type nodePin struct {
