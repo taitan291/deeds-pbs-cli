@@ -32,10 +32,12 @@ func layoutFor(version string) metaLayout {
 	case version < "1.035":
 		return metaLayout{fixed: []uint32{0, 0, 0, 5}, midWords: 1, signalSize: 77}
 	case version < "1.040":
-		return metaLayout{fixed: []uint32{0, 0, 0, 5, 20}, midWords: 2, signalSize: 77}
+		// The one genuine V=1.037 file embeds nothing, so where fixed ends is
+		// inferred from its neighbours, which both have one word in the middle.
+		return metaLayout{fixed: []uint32{0, 0, 0, 5, 20, 0}, midWords: 1, signalSize: 77}
 	default:
 		// Words 3 and 4 differ per circuit in genuine files.
-		return metaLayout{fixed: []uint32{0, 0, 2, 0, 0, 0, 5, 20, 1}, midWords: 2, signalSize: 77}
+		return metaLayout{fixed: []uint32{0, 0, 2, 0, 0, 0, 5, 20, 1, 0}, midWords: 1, signalSize: 77}
 	}
 }
 

@@ -82,8 +82,8 @@ var samples = []sample{
 	{"1.028", []uint32{0, 4}, nil, 20, false},
 	{"1.031", []uint32{0, 0, 0, 5}, []uint32{0}, 77, true},
 	{"1.033", []uint32{0, 0, 0, 8}, []uint32{0}, 77, true},
-	{"1.037", []uint32{0, 0, 0, 7, 20}, []uint32{0, 0}, 77, true},
-	{"1.043", []uint32{0, 0, 2, 0x2CCE8116, 0x80A1C3C7, 0, 5, 20, 1}, []uint32{0, 0}, 77, true},
+	{"1.037", []uint32{0, 0, 0, 7, 20, 0}, []uint32{0}, 77, true},
+	{"1.043", []uint32{0, 0, 2, 0x2CCE8116, 0x80A1C3C7, 0, 5, 20, 1, 0}, []uint32{0}, 77, true},
 }
 
 // build returns a file with full metadata and a bus junction linked to n components.
