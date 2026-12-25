@@ -101,8 +101,10 @@ func Marshal(c *Circuit) ([]byte, error) {
 			return nil, fmt.Errorf("object %d: label_hex: %w", i, err)
 		}
 
-		if isV1043 {
-			_ = binary.Write(&buf, binary.LittleEndian, o.SubLabel)
+		if hasSubText(c.Version) {
+			if err := writeString(&buf, o.SubText, o.SubHex); err != nil {
+				return nil, fmt.Errorf("object %d: sub_text_hex: %w", i, err)
+			}
 		}
 
 		for _, p := range o.Pins {

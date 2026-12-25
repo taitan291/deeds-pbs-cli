@@ -38,8 +38,9 @@ type Object struct {
 	U1        int32     `json:"u1"`                // wire bit-width, or bus (low16=width, high16=start), or -1
 	PadHex    string    `json:"pad_hex,omitempty"` // 4 bytes, usually "0000ffff" (or "0000fdff" for badged bus)
 	Label     string    `json:"label"`
-	LabelHex  string    `json:"label_hex,omitempty"` // raw label bytes if not valid UTF-8 (Japanese is CP932); wins over Label when writing
-	SubLabel  uint32    `json:"sub_label,omitempty"` // 4-byte field after label in V=1.043
+	LabelHex  string    `json:"label_hex,omitempty"`    // raw label bytes if not valid UTF-8 (Japanese is CP932); wins over Label when writing
+	SubText   string    `json:"sub_text,omitempty"`     // second string after label since V=1.031 (embedded FSM / block name)
+	SubHex    string    `json:"sub_text_hex,omitempty"` // raw SubText bytes, like LabelHex
 	Pins      []PinConn `json:"pins"`
 	TailHex   string    `json:"tail_hex"` // raw bytes after pin terminator (-1)
 }
@@ -54,6 +55,12 @@ type Circuit struct {
 
 func (c *Circuit) IsV1043() bool {
 	return c.Version >= "1.040"
+}
+
+// hasSubText reports whether objects of this version carry a length-prefixed
+// second string after the label. V=1.028 does not, V=1.031 does.
+func hasSubText(version string) bool {
+	return version >= "1.030"
 }
 
 func (c *Circuit) ByID() map[uint32]*Object {

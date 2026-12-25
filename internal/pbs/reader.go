@@ -115,13 +115,18 @@ func Parse(data []byte) (*Circuit, error) {
 		label := string(data[off : off+sLen])
 		off += sLen
 
-		var subLabel uint32
-		if isV1043 {
+		var subText string
+		if hasSubText(version) {
 			if off+4 > len(data) {
-				return nil, fmt.Errorf("object %d: EOF reading V=1.043 sub_label", i)
+				return nil, fmt.Errorf("object %d: EOF reading second label", i)
 			}
-			subLabel = binary.LittleEndian.Uint32(data[off : off+4])
+			n := int(binary.LittleEndian.Uint32(data[off : off+4]))
 			off += 4
+			if n < 0 || n > len(data)-off {
+				return nil, fmt.Errorf("object %d: invalid second label length %d at 0x%x", i, n, off)
+			}
+			subText = string(data[off : off+n])
+			off += n
 		}
 
 		pins := make([]PinConn, 0)
@@ -172,7 +177,8 @@ func Parse(data []byte) (*Circuit, error) {
 			PadHex:    padHex,
 			Label:     label,
 			LabelHex:  hexIfNotUTF8(label),
-			SubLabel:  subLabel,
+			SubText:   subText,
+			SubHex:    hexIfNotUTF8(subText),
 			Pins:      pins,
 			TailHex:   tailHex,
 		})
