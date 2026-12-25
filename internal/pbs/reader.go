@@ -90,7 +90,7 @@ func Parse(data []byte) (*Circuit, error) {
 		off += 4
 
 		var juncExtra *int32
-		if typeID == TypeJunction {
+		if IsJunction(typeID) {
 			v := int32(binary.LittleEndian.Uint32(data[off : off+4]))
 			juncExtra = &v
 			off += 4

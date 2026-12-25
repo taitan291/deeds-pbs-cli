@@ -73,7 +73,7 @@ func Marshal(c *Circuit) ([]byte, error) {
 
 		_ = binary.Write(&buf, binary.LittleEndian, o.Orient)
 
-		if o.TypeID == TypeJunction {
+		if IsJunction(o.TypeID) {
 			ex := int32(7)
 			if o.JuncExtra != nil {
 				ex = *o.JuncExtra

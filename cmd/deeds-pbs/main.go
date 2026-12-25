@@ -419,7 +419,7 @@ func cmdExtractPins(args []string) error {
 	extracted := make(map[string]map[int32]catalog.PinOffset)
 
 	for _, o := range c.Objects {
-		if o.TypeID == pbs.TypeWire || o.TypeID == pbs.TypeJunction || o.TypeID == pbs.TypeBusWire {
+		if o.TypeID == pbs.TypeWire || o.TypeID == pbs.TypeBusWire || pbs.IsJunction(o.TypeID) {
 			continue
 		}
 		if len(o.Pins) == 0 {
