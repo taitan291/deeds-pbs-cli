@@ -491,9 +491,6 @@ func materializeNet(
 			linkObjs(refs[0].objIdx, refs[0].pin, refs[0].isIn, refs[1].objIdx, refs[1].pin, refs[1].isIn)
 		} else if len(refs) >= 3 {
 			ex := int32(7)
-			if len(refs) >= 4 {
-				ex = 15
-			}
 			jIdx := len(c.Objects)
 			c.Objects = append(c.Objects, pbs.Object{
 				TypeID:    pbs.TypeJunction,

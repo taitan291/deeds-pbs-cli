@@ -139,3 +139,31 @@ func TestRotateAndUnrotateOffset(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildFourWayJunctionFromPaths(t *testing.T) {
+	spec := &builder.CircuitSpec{
+		Components: []builder.ComponentSpec{
+			{Name: "A", Type: "INPUT", X: i32(8), Y: i32(44)},
+			{Name: "Y1", Type: "OUTPUT", X: i32(80), Y: i32(24)},
+			{Name: "Y2", Type: "OUTPUT", X: i32(80), Y: i32(44)},
+			{Name: "Y3", Type: "OUTPUT", X: i32(80), Y: i32(64)},
+		},
+		Connections: []builder.ConnectionSpec{
+			{From: "A.out", To: "Y1.in", Path: [][2]int32{{50, 40}, {50, 20}}},
+			{From: "A.out", To: "Y2.in", Path: [][2]int32{{50, 40}}},
+			{From: "A.out", To: "Y3.in", Path: [][2]int32{{50, 40}, {50, 60}}},
+		},
+	}
+	c, err := builder.Build(spec)
+	if err != nil {
+		t.Fatalf("Build failed: %v", err)
+	}
+	if issues := validate.Check(c); len(issues) > 0 {
+		t.Fatalf("validate failed: %+v", issues)
+	}
+	for _, o := range c.Objects {
+		if o.TypeID == pbs.TypeJunction && (o.Orient != 4 || *o.JuncExtra != 7) {
+			t.Errorf("got orient=%d junc_extra=%d, want 4 and 7", o.Orient, *o.JuncExtra)
+		}
+	}
+}

@@ -129,7 +129,7 @@ go build -o deeds-pbs.exe .\cmd\deeds-pbs
 手動配置・PLA 格子配線・検証の詳細仕様は `docs/` 配下にまとめています。AI エージェントやスクリプトから高精度な回路を生成する際は、まず以下の 2 つを参照してください。
 
 - [docs/json-spec.md](docs/json-spec.md) — `build` 用 JSON フォーマット完全仕様・`rails` / `path` / A\* の処理順序
-- [docs/geometry-and-routing.md](docs/geometry-and-routing.md) — 座標系・`orient` 回転・ピン配置・4-way 禁止・PLA 格子＆余剰母線の引き方
+- [docs/geometry-and-routing.md](docs/geometry-and-routing.md) — 座標系・`orient` 回転・ピン配置・4-way 回避・PLA 格子＆余剰母線の引き方
 - [docs/validation-and-sim.md](docs/validation-and-sim.md) — `validate` ルール・`sim` の対応範囲・`7SEG` 等の代替検証手順
 - [docs/extending-catalog.md](docs/extending-catalog.md) — `extract-pins` を使った新規素子の追加手順
 

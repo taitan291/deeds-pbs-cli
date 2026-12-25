@@ -79,19 +79,13 @@ func Check(c *pbs.Circuit) []Issue {
 					Message:  fmt.Sprintf("pin %d -> 0x%04x.pin%d missing reverse link", p.LocalPin, p.RemoteID, p.RemotePin),
 				})
 			}
-			if o.TypeID == pbs.TypeJunction && remote.TypeID != pbs.TypeWire {
-				issues = append(issues, Issue{
-					Severity: "error",
-					ObjectID: o.ID,
-					Message:  fmt.Sprintf("junction pin %d connects directly to non-wire 0x%04x (type 0x%04x)", p.LocalPin, p.RemoteID, remote.TypeID),
-				})
-			}
 		}
-		if o.TypeID == pbs.TypeJunction && o.Orient > 3 {
+		// Files saved by Deeds-DcS contain 3-way and 4-way junctions, attached to wires or directly to component pins.
+		if o.TypeID == pbs.TypeJunction && o.Orient > 4 {
 			issues = append(issues, Issue{
 				Severity: "error",
 				ObjectID: o.ID,
-				Message:  fmt.Sprintf("4-way junction (orient=%d) is not supported; use staggered 3-way junctions", o.Orient),
+				Message:  fmt.Sprintf("junction has %d connections; at most 4 are possible", o.Orient),
 			})
 		}
 	}
