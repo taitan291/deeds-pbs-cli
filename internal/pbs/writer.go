@@ -97,8 +97,9 @@ func Marshal(c *Circuit) ([]byte, error) {
 		}
 		buf.Write(pad)
 
-		_ = binary.Write(&buf, binary.LittleEndian, uint32(len(o.Label)))
-		buf.WriteString(o.Label)
+		if err := writeString(&buf, o.Label, o.LabelHex); err != nil {
+			return nil, fmt.Errorf("object %d: label_hex: %w", i, err)
+		}
 
 		if isV1043 {
 			_ = binary.Write(&buf, binary.LittleEndian, o.SubLabel)
@@ -125,6 +126,20 @@ func Marshal(c *Circuit) ([]byte, error) {
 	}
 
 	return buf.Bytes(), nil
+}
+
+// writeString writes a u32 length and the bytes of rawHex, or of s if rawHex is empty.
+func writeString(buf *bytes.Buffer, s, rawHex string) error {
+	b := []byte(s)
+	if rawHex != "" {
+		var err error
+		if b, err = hex.DecodeString(rawHex); err != nil {
+			return err
+		}
+	}
+	_ = binary.Write(buf, binary.LittleEndian, uint32(len(b)))
+	buf.Write(b)
+	return nil
 }
 
 // defaultTailV1026 returns a valid V=1.026 trailer for newly synthesized objects.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"unicode/utf8"
 
 	"github.com/kyonshi0104/deeds-pbs-cli/internal/catalog"
 )
@@ -170,6 +171,7 @@ func Parse(data []byte) (*Circuit, error) {
 			U1:        u1,
 			PadHex:    padHex,
 			Label:     label,
+			LabelHex:  hexIfNotUTF8(label),
 			SubLabel:  subLabel,
 			Pins:      pins,
 			TailHex:   tailHex,
@@ -178,6 +180,14 @@ func Parse(data []byte) (*Circuit, error) {
 	}
 
 	return c, nil
+}
+
+// hexIfNotUTF8 returns the bytes of s as hex when JSON could not hold them, or "".
+func hexIfNotUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return ""
+	}
+	return hex.EncodeToString([]byte(s))
 }
 
 // findNextObject finds the next 0x0FFF record boundary while avoiding false hits inside
