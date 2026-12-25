@@ -47,8 +47,9 @@ type link struct {
 	remoteID   uint32
 }
 
-func (b *fileBuilder) object(typeID uint16, id uint32, label string, subText *string, trailer []uint32, links ...link) {
+func (b *fileBuilder) object(sig []byte, typeID uint16, id uint32, label string, subText *string, trailer []uint32, links ...link) {
 	b.marker(typeID, id)
+	b.Write(sig)
 	b.u32(uint32(len(links))) // orient: number of connections for junctions
 	if pbs.IsJunction(typeID) {
 		b.u32(7)
@@ -82,6 +83,7 @@ var samples = []sample{
 	{"1.031", []uint32{0, 0, 0, 5}, []uint32{0}, 77, true},
 	{"1.033", []uint32{0, 0, 0, 8}, []uint32{0}, 77, true},
 	{"1.037", []uint32{0, 0, 0, 7, 20}, []uint32{0, 0}, 77, true},
+	{"1.043", []uint32{0, 0, 2, 0x2CCE8116, 0x80A1C3C7, 0, 5, 20, 1}, []uint32{0, 0}, 77, true},
 }
 
 // build returns a file with full metadata and a bus junction linked to n components.
@@ -111,15 +113,20 @@ func (s sample) build(n int) []byte {
 		text := "Block"
 		sub = &text
 	}
+	var sig []byte
+	if s.version == "1.043" {
+		sig = bytes.Repeat([]byte{0x5A}, 33)
+	}
 	links := make([]link, n)
 	for i := range links {
+		// The label is the CP932 bytes Deeds-DcS writes for a Japanese "output".
 		id := uint32(0x10 * (i + 1))
 		links[i] = link{uint32(i + 1), 0, 0x03E0, id}
 		// The trailer refers to another object, as a text note does: marker, type and ID.
-		b.object(0x03E0, id, "OUT", sub, []uint32{none, 0, 0, 0x4003_0FFF, 0x940, 0, 0},
+		b.object(sig, 0x03E0, id, "\x8fo\x97\xcd", sub, []uint32{none, 0, 0, 0x4003_0FFF, 0x940, 0, 0},
 			link{0, uint8(i + 1), pbs.TypeBusJunct, 0x1000})
 	}
-	b.object(pbs.TypeBusJunct, 0x1000, "", sub, []uint32{none, 0, 0}, links...)
+	b.object(sig, pbs.TypeBusJunct, 0x1000, "", sub, []uint32{none, 0, 0}, links...)
 	return b.Bytes()
 }
 

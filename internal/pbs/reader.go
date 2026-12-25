@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kyonshi0104/deeds-pbs-cli/internal/catalog"
 )
@@ -36,22 +37,11 @@ func Parse(data []byte) (*Circuit, error) {
 		return nil, fmt.Errorf("unrecognized Deeds-DcS header: %q", hdrText)
 	}
 	version := m[1]
-	isV1043 := version >= "1.040"
 
 	metaStart := 1 + hdrLen
-	firstObj := 0x64
-	if !isV1043 {
-		var err error
-		if firstObj, err = locateFirstObject(data, metaStart, version); err != nil {
-			return nil, err
-		}
-	} else if firstObj+2 > len(data) || binary.LittleEndian.Uint16(data[firstObj:firstObj+2]) != MagicObject {
-		// V=1.043 metadata is not decoded yet: fall back to the first 0x0FFF marker
-		idx := bytes.Index(data[metaStart:], []byte{0xFF, 0x0F})
-		if idx < 4 {
-			return nil, fmt.Errorf("could not locate first object marker 0x0FFF")
-		}
-		firstObj = metaStart + idx
+	firstObj, err := locateFirstObject(data, metaStart, version)
+	if err != nil {
+		return nil, err
 	}
 
 	count := int(binary.LittleEndian.Uint32(data[firstObj-4 : firstObj]))
@@ -65,7 +55,7 @@ func Parse(data []byte) (*Circuit, error) {
 		Objects:    make([]Object, 0, min(count, len(data)/minRecordSize)),
 	}
 
-	layout := recordLayout{sig: isV1043, subLabel: isV1043, subText: hasSubText(version)}
+	layout := recordLayout{sig: version >= "1.040", subText: hasSubText(version)}
 	pos := firstObj
 	for i := 0; i < count; i++ {
 		o, off, err := parseRecord(data, pos, layout)
@@ -95,9 +85,8 @@ const minRecordSize = 44
 
 // recordLayout says which version-dependent fields an object record has.
 type recordLayout struct {
-	sig      bool // 33-byte block after the ID (V=1.043)
-	subLabel bool // u32 after the label (V=1.043)
-	subText  bool // length-prefixed string after the label (V=1.031-1.037)
+	sig     bool // 33-byte block after the ID (V=1.043)
+	subText bool // length-prefixed string after the label (V=1.031 and later)
 }
 
 // parseRecord decodes one object from its 0x0FFF marker up to the pin list
@@ -149,29 +138,28 @@ func parseRecord(data []byte, pos int, l recordLayout) (Object, int, error) {
 	o.X1, o.Y1, o.X2, o.Y2, o.U1 = i32(b), i32(b[4:]), i32(b[8:]), i32(b[12:]), i32(b[16:])
 	o.PadHex = hex.EncodeToString(b[20:])
 
-	readString := func(what string) (string, error) {
+	// readString also returns the bytes as hex when JSON could not hold them.
+	readString := func(what string) (string, string, error) {
 		n := take(4)
 		if n == nil {
-			return "", fmt.Errorf("EOF reading %s length", what)
+			return "", "", fmt.Errorf("EOF reading %s length", what)
 		}
 		size := binary.LittleEndian.Uint32(n)
 		if uint64(size) > uint64(len(data)-off) {
-			return "", fmt.Errorf("invalid %s length %d at 0x%x", what, size, off)
+			return "", "", fmt.Errorf("invalid %s length %d at 0x%x", what, size, off)
 		}
-		return string(take(int(size))), nil
+		s := string(take(int(size)))
+		if !utf8.ValidString(s) {
+			return s, hex.EncodeToString([]byte(s)), nil
+		}
+		return s, "", nil
 	}
 	var err error
-	if o.Label, err = readString("label"); err != nil {
+	if o.Label, o.LabelHex, err = readString("label"); err != nil {
 		return o, 0, err
 	}
-	if l.subLabel {
-		if b = take(4); b == nil {
-			return o, 0, fmt.Errorf("EOF reading V=1.043 sub_label")
-		}
-		o.SubLabel = binary.LittleEndian.Uint32(b)
-	}
 	if l.subText {
-		if o.SubText, err = readString("second label"); err != nil {
+		if o.SubText, o.SubTextHex, err = readString("second label"); err != nil {
 			return o, 0, err
 		}
 	}

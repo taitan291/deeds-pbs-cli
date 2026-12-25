@@ -8,7 +8,7 @@ import (
 // metaLayout describes the version-dependent block between the header text and
 // the object count:
 //
-//	fixed    u32 x fixedWords (one of them is 4-8, meaning unknown)
+//	fixed    u32 x len(fixed) (one of them is 4-8, meaning unknown)
 //	files    count u32, then {name string, date float64, size u32, data} for embedded FSMs
 //	files    the same list for embedded circuit blocks (nested .pbs files)
 //	unknown  u32 x midWords
@@ -18,32 +18,31 @@ import (
 //
 // Strings are a u32 length followed by the bytes.
 type metaLayout struct {
-	fixedWords int
+	fixed      []uint32 // values written for a new file
 	midWords   int
 	signalSize int
 }
 
 // layoutFor picks the layout by version. Genuine files confirm 1.023-1.028,
-// 1.031-1.033 and 1.037; the exact version of each switch is unknown.
+// 1.031-1.033, 1.037 and 1.043; the exact version of each switch is unknown.
 func layoutFor(version string) metaLayout {
 	switch {
 	case version < "1.030":
-		return metaLayout{fixedWords: 2, midWords: 0, signalSize: 20}
+		return metaLayout{fixed: []uint32{0, 5}, midWords: 0, signalSize: 20}
 	case version < "1.035":
-		return metaLayout{fixedWords: 4, midWords: 1, signalSize: 77}
+		return metaLayout{fixed: []uint32{0, 0, 0, 5}, midWords: 1, signalSize: 77}
+	case version < "1.040":
+		return metaLayout{fixed: []uint32{0, 0, 0, 5, 20}, midWords: 2, signalSize: 77}
 	default:
-		return metaLayout{fixedWords: 5, midWords: 2, signalSize: 77}
+		// Words 3 and 4 differ per circuit in genuine files.
+		return metaLayout{fixed: []uint32{0, 0, 2, 0, 0, 0, 5, 20, 1}, midWords: 2, signalSize: 77}
 	}
 }
 
 // defaultMeta returns metadata with every list and string empty.
 func defaultMeta(l metaLayout) []byte {
-	words := make([]uint32, l.fixedWords+2+l.midWords+3)
-	if l.fixedWords == 2 {
-		words[1] = 5
-	} else {
-		words[3] = 5
-	}
+	words := make([]uint32, len(l.fixed)+2+l.midWords+3)
+	copy(words, l.fixed)
 	buf := make([]byte, 0, 4*len(words))
 	for _, w := range words {
 		buf = binary.LittleEndian.AppendUint32(buf, w)
@@ -58,7 +57,7 @@ func locateFirstObject(data []byte, metaStart int, version string) (int, error) 
 	l := layoutFor(version)
 	r := metaReader{data: data, off: metaStart}
 
-	r.skip(4 * l.fixedWords)
+	r.skip(4 * len(l.fixed))
 	for list := 0; list < 2; list++ {
 		for n := r.u32(); n > 0 && r.err == nil; n-- {
 			r.skip(int(r.u32())) // name

@@ -41,14 +41,10 @@ func Marshal(c *Circuit) ([]byte, error) {
 			return nil, fmt.Errorf("invalid header_meta_hex: %w", err)
 		}
 		buf.Write(meta)
-	} else if !isV1043 {
+	} else {
 		// Default metadata: no embedded files, timing name or signals.
 		// For V=1.026 this is [0, 5, 0, 0, 0, 0, 0] (28 bytes).
 		buf.Write(defaultMeta(layoutFor(c.Version)))
-	} else {
-		// Default V=1.043 metadata (64 bytes)
-		meta := make([]byte, 64)
-		buf.Write(meta)
 	}
 
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(c.Objects)))
@@ -96,16 +92,13 @@ func Marshal(c *Circuit) ([]byte, error) {
 		}
 		buf.Write(pad)
 
-		_ = binary.Write(&buf, binary.LittleEndian, uint32(len(o.Label)))
-		buf.WriteString(o.Label)
-
-		if isV1043 {
-			_ = binary.Write(&buf, binary.LittleEndian, o.SubLabel)
+		if err := writeString(&buf, o.Label, o.LabelHex); err != nil {
+			return nil, fmt.Errorf("object %d: label_hex: %w", i, err)
 		}
-
 		if c.hasSubText() {
-			_ = binary.Write(&buf, binary.LittleEndian, uint32(len(o.SubText)))
-			buf.WriteString(o.SubText)
+			if err := writeString(&buf, o.SubText, o.SubTextHex); err != nil {
+				return nil, fmt.Errorf("object %d: sub_text_hex: %w", i, err)
+			}
 		}
 
 		for _, p := range o.Pins {
@@ -129,6 +122,20 @@ func Marshal(c *Circuit) ([]byte, error) {
 	}
 
 	return buf.Bytes(), nil
+}
+
+// writeString writes a u32 length and the bytes of rawHex, or of s if rawHex is empty.
+func writeString(buf *bytes.Buffer, s, rawHex string) error {
+	b := []byte(s)
+	if rawHex != "" {
+		var err error
+		if b, err = hex.DecodeString(rawHex); err != nil {
+			return err
+		}
+	}
+	_ = binary.Write(buf, binary.LittleEndian, uint32(len(b)))
+	buf.Write(b)
+	return nil
 }
 
 // defaultTailV1026 returns a valid V=1.026 trailer for newly synthesized objects.
